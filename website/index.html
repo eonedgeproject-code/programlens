@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ProgramLens — See Through Any Solana Program</title>
+<meta name="description" content="Autonomous Solana program analyzer. Instant security reports, risk scoring, and exploit detection for any deployed program.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23050508' stroke='%2300ff8c' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2300ff8c'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2300ff8c' stroke-width='1' opacity='0.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg-void: #050508;
+  --bg-surface: #0a0a10;
+  --bg-elevated: #0f0f18;
+  --bg-card: #111120;
+  --bg-input: #0c0c16;
+  --border-dim: rgba(0, 255, 140, 0.06);
+  --border-glow: rgba(0, 255, 140, 0.15);
+  --border-active: rgba(0, 255, 140, 0.4);
+  --neon: #00ff8c;
+  --neon-bright: #00ffaa;
+  --neon-dim: rgba(0, 255, 140, 0.3);
+  --neon-ghost: rgba(0, 255, 140, 0.08);
+  --cyan: #00e5ff;
+  --cyan-dim: rgba(0, 229, 255, 0.3);
+  --red: #ff3366;
+  --red-dim: rgba(255, 51, 102, 0.2);
+  --amber: #ffaa00;
+  --amber-dim: rgba(255, 170, 0, 0.2);
+  --text-primary: #e8e8f0;
+  --text-secondary: #8888a0;
+  --text-dim: #555570;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: 'Outfit', sans-serif;
+  --radius: 6px;
+  --radius-lg: 12px;
+}
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { background: var(--bg-void); color: var(--text-primary); font-family: var(--font-mono); font-size: 14px; line-height: 1.6; overflow-x: hidden; -webkit-font-smoothing: antialiased; }
+::selection { background: rgba(0,255,140,0.2); color: var(--neon); }
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg-void); }
+::-webkit-scrollbar-thumb { background: rgba(0,255,140,0.15); border-radius: 3px; }
+a { color: var(--neon); text-decoration: none; transition: all 0.3s; }
+a:hover { color: var(--neon-bright); text-shadow: 0 0 12px var(--neon-dim); }
+
+/* ═══ AMBIENT ═══ */
+.ambient-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.ambient-bg::before { content:''; position: absolute; top:-50%; left:-50%; width:200%; height:200%; background: radial-gradient(ellipse 600px 400px at 20% 20%, rgba(0,255,140,0.03), transparent), radial-gradient(ellipse 500px 500px at 80% 60%, rgba(0,229,255,0.02), transparent); animation: ambientDrift 25s ease-in-out infinite alternate; }
+@keyframes ambientDrift { 0%{transform:translate(0,0)} 100%{transform:translate(-3%,2%)} }
+.particle-field { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.particle { position: absolute; width: 2px; height: 2px; background: var(--neon); border-radius: 50%; opacity: 0; animation: particleFloat linear infinite; }
+@keyframes particleFloat { 0%{opacity:0;transform:translateY(100vh) scale(0)} 10%{opacity:0.6} 90%{opacity:0.6} 100%{opacity:0;transform:translateY(-10vh) scale(1)} }
+
+.container { max-width: 1200px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+
+/* ═══ NAV ═══ */
+.nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; padding: 14px 0; background: rgba(5,5,8,0.85); backdrop-filter: blur(20px); border-bottom: 1px solid var(--border-dim); transition: all 0.4s; }
+.nav.scrolled { border-bottom-color: var(--border-glow); }
+.nav-inner { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; }
+.nav-logo { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 17px; color: var(--text-primary); letter-spacing: -0.02em; }
+.nav-logo svg { width: 30px; height: 30px; flex-shrink: 0; }
+.nav-links { display: flex; align-items: center; gap: 24px; }
+.nav-links a { font-size: 12px; color: var(--text-secondary); letter-spacing: 0.05em; text-transform: uppercase; position: relative; padding: 4px 0; }
+.nav-links a::after { content:''; position: absolute; bottom: 0; left: 0; width: 0; height: 1px; background: var(--neon); box-shadow: 0 0 6px var(--neon-dim); transition: width 0.3s; }
+.nav-links a:hover { color: var(--text-primary); text-shadow: none; }
+.nav-links a:hover::after { width: 100%; }
+.nav-social { display: flex; gap: 14px; align-items: center; }
+.nav-social a { color: var(--text-dim); transition: all 0.3s; display: flex; align-items: center; }
+.nav-social a:hover { color: var(--neon); transform: translateY(-2px); text-shadow: none; }
+.nav-social svg { width: 18px; height: 18px; }
+
+/* ═══ HERO ═══ */
+.hero { min-height: 100vh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 120px 24px 80px; position: relative; }
+.hero-content { max-width: 740px; }
+.hero-logo { margin-bottom: 36px; opacity: 0; animation: fadeSlideUp 0.8s 0.1s forwards; }
+.hero-logo svg { width: 160px; height: auto; filter: drop-shadow(0 0 30px rgba(0,255,140,0.15)); animation: logoPulse 4s ease-in-out infinite; }
+@keyframes logoPulse { 0%,100%{filter:drop-shadow(0 0 20px rgba(0,255,140,0.12))} 50%{filter:drop-shadow(0 0 40px rgba(0,255,140,0.22))} }
+.hero-badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 16px; border: 1px solid var(--border-glow); border-radius: 100px; font-size: 11px; color: var(--neon); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 28px; background: var(--neon-ghost); opacity: 0; animation: fadeSlideUp 0.8s 0.3s forwards; }
+.hero-badge .pulse { width: 6px; height: 6px; background: var(--neon); border-radius: 50%; animation: pulse 2s ease-in-out infinite; box-shadow: 0 0 6px var(--neon); }
+@keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.7)} }
+.hero h1 { font-family: var(--font-display); font-size: clamp(40px,7vw,68px); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; margin-bottom: 24px; opacity: 0; animation: fadeSlideUp 0.8s 0.4s forwards; }
+.hero h1 .accent { background: linear-gradient(135deg, var(--neon), var(--cyan)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+.hero-sub { font-size: 15px; color: var(--text-secondary); line-height: 1.7; max-width: 520px; margin: 0 auto 44px; opacity: 0; animation: fadeSlideUp 0.8s 0.6s forwards; }
+@keyframes fadeSlideUp { from{opacity:0;transform:translateY(20px)} to{opacity:1;transform:translateY(0)} }
+.hero-actions { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; opacity: 0; animation: fadeSlideUp 0.8s 0.8s forwards; }
+
+/* ═══ BUTTONS ═══ */
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 26px; border: 1px solid var(--border-glow); border-radius: var(--radius); font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0.04em; cursor: pointer; transition: all 0.3s; position: relative; overflow: hidden; background: transparent; color: var(--text-primary); text-transform: uppercase; }
+.btn::before { content:''; position: absolute; inset: 0; background: linear-gradient(135deg, var(--neon-ghost), transparent); opacity: 0; transition: opacity 0.3s; }
+.btn:hover { color: var(--neon); text-shadow: none; border-color: var(--border-active); box-shadow: 0 0 20px rgba(0,255,140,0.08); transform: translateY(-1px); }
+.btn:hover::before { opacity: 1; }
+.btn-primary { background: linear-gradient(135deg, rgba(0,255,140,0.12), rgba(0,255,140,0.04)); border-color: var(--border-active); color: var(--neon); }
+.btn-primary:hover { background: linear-gradient(135deg, rgba(0,255,140,0.2), rgba(0,255,140,0.08)); box-shadow: 0 0 30px rgba(0,255,140,0.12); }
+
+/* ═══ TERMINAL ═══ */
+.hero-terminal { margin-top: 56px; text-align: left; background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: var(--radius-lg); overflow: hidden; opacity: 0; animation: fadeSlideUp 1s 1s forwards; max-width: 580px; margin-left: auto; margin-right: auto; }
+.terminal-bar { display: flex; align-items: center; gap: 6px; padding: 10px 16px; background: var(--bg-elevated); border-bottom: 1px solid var(--border-dim); }
+.terminal-dot { width: 8px; height: 8px; border-radius: 50%; }
+.terminal-dot.r { background: #ff5f57; } .terminal-dot.y { background: #ffbd2e; } .terminal-dot.g { background: #28ca42; }
+.terminal-title { margin-left: 12px; font-size: 11px; color: var(--text-dim); }
+.terminal-body { padding: 20px; font-size: 12.5px; line-height: 1.8; }
+.terminal-body .prompt { color: var(--neon); }
+.terminal-body .output { color: var(--text-secondary); }
+.terminal-body .risk-low { color: var(--neon); }
+
+/* ═══ SECTIONS ═══ */
+.section { padding: 100px 0; position: relative; z-index: 1; }
+.section-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--neon); margin-bottom: 14px; opacity: 0.7; }
+.section-title { font-family: var(--font-display); font-size: clamp(26px,4vw,40px); font-weight: 700; letter-spacing: -0.02em; margin-bottom: 14px; line-height: 1.15; }
+.section-desc { color: var(--text-secondary); font-size: 14px; max-width: 500px; line-height: 1.7; margin-bottom: 48px; }
+
+/* ═══ FEATURES ═══ */
+.features-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+.feature-card { background: var(--bg-card); border: 1px solid var(--border-dim); border-radius: var(--radius-lg); padding: 28px 24px; transition: all 0.4s; position: relative; overflow: hidden; }
+.feature-card::before { content:''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--neon-dim), transparent); opacity: 0; transition: opacity 0.4s; }
+.feature-card:hover { border-color: var(--border-glow); transform: translateY(-4px); }
+.feature-card:hover::before { opacity: 1; }
+.feature-icon { width: 38px; height: 38px; border: 1px solid var(--border-glow); border-radius: 8px; display: flex; align-items: center; justify-content: center; margin-bottom: 18px; font-size: 17px; color: var(--neon); background: var(--neon-ghost); }
+.feature-card h3 { font-family: var(--font-display); font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+.feature-card p { font-size: 12.5px; color: var(--text-secondary); line-height: 1.7; }
+
+/* ═══ RISK RINGS ═══ */
+.risk-showcase { display: flex; align-items: center; justify-content: center; gap: 40px; flex-wrap: wrap; padding: 40px 0; }
+.risk-ring { width: 160px; height: 160px; position: relative; display: flex; align-items: center; justify-content: center; }
+.risk-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.risk-ring .ring-bg { fill: none; stroke: var(--border-dim); stroke-width: 4; }
+.risk-ring .ring-fill { fill: none; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 502; stroke-dashoffset: 502; transition: stroke-dashoffset 2s ease-out; filter: drop-shadow(0 0 8px currentColor); }
+.risk-ring .ring-value { font-family: var(--font-display); font-size: 32px; font-weight: 800; }
+.risk-ring .ring-label { font-size: 9px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 3px; }
+.risk-ring .ring-class { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; margin-top: 2px; }
+
+/* ═══ DASHBOARD ═══ */
+#dashboard { scroll-margin-top: 80px; }
+.dashboard-container { background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: var(--radius-lg); overflow: hidden; }
+.dash-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--border-dim); flex-wrap: wrap; gap: 12px; }
+.dash-header-left { display: flex; align-items: center; gap: 14px; }
+.dash-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.dash-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--neon); box-shadow: 0 0 6px var(--neon); animation: pulse 2s infinite; }
+.wallet-btn { padding: 8px 18px; border: 1px solid var(--border-glow); border-radius: var(--radius); background: var(--neon-ghost); color: var(--neon); font-family: var(--font-mono); font-size: 11px; cursor: pointer; transition: all 0.3s; display: flex; align-items: center; gap: 8px; letter-spacing: 0.04em; }
+.wallet-btn:hover { background: rgba(0,255,140,0.12); border-color: var(--border-active); }
+.wallet-btn.connected { border-color: var(--neon); }
+.wallet-btn .wallet-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-dim); transition: all 0.3s; }
+.wallet-btn.connected .wallet-dot { background: var(--neon); box-shadow: 0 0 6px var(--neon); }
+
+/* Wallet modal */
+.wallet-modal-overlay { display: none; position: fixed; inset: 0; z-index: 999; background: rgba(0,0,0,0.7); backdrop-filter: blur(8px); align-items: center; justify-content: center; }
+.wallet-modal-overlay.active { display: flex; animation: fadeIn 0.2s; }
+@keyframes fadeIn { from{opacity:0} to{opacity:1} }
+.wallet-modal { background: var(--bg-elevated); border: 1px solid var(--border-glow); border-radius: var(--radius-lg); padding: 28px; width: 380px; max-width: 90vw; animation: modalSlide 0.3s; }
+@keyframes modalSlide { from{opacity:0;transform:translateY(20px) scale(0.95)} to{opacity:1;transform:translateY(0) scale(1)} }
+.wallet-modal h3 { font-family: var(--font-display); font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+.wallet-modal p { font-size: 12px; color: var(--text-dim); margin-bottom: 20px; }
+.wallet-option { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border-dim); border-radius: var(--radius); margin-bottom: 8px; cursor: pointer; transition: all 0.3s; background: var(--bg-card); }
+.wallet-option:hover { border-color: var(--border-active); background: var(--neon-ghost); }
+.wallet-icon-placeholder { width: 30px; height: 30px; background: var(--bg-surface); border: 1px solid var(--border-dim); display: flex; align-items: center; justify-content: center; font-size: 15px; border-radius: 6px; }
+.wallet-option-info { flex: 1; }
+.wallet-option-info .name { font-size: 13px; font-weight: 500; }
+.wallet-option-info .detected { font-size: 10px; color: var(--neon); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 1px; }
+.wallet-option-info .not-detected { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 1px; }
+.wallet-modal-close { width: 100%; padding: 10px; margin-top: 10px; background: none; border: 1px solid var(--border-dim); border-radius: var(--radius); color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; cursor: pointer; transition: all 0.3s; }
+.wallet-modal-close:hover { border-color: var(--border-glow); color: var(--text-primary); }
+
+.dash-input-area { padding: 24px; border-bottom: 1px solid var(--border-dim); }
+.input-row { display: flex; gap: 10px; align-items: stretch; }
+.program-input { flex: 1; padding: 11px 14px; background: var(--bg-input); border: 1px solid var(--border-dim); border-radius: var(--radius); color: var(--text-primary); font-family: var(--font-mono); font-size: 12.5px; outline: none; transition: all 0.3s; }
+.program-input::placeholder { color: var(--text-dim); }
+.program-input:focus { border-color: var(--border-active); box-shadow: 0 0 16px rgba(0,255,140,0.06); }
+.scan-btn { padding: 11px 28px; background: linear-gradient(135deg, rgba(0,255,140,0.15), rgba(0,255,140,0.05)); border: 1px solid var(--border-active); border-radius: var(--radius); color: var(--neon); font-family: var(--font-mono); font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.3s; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+.scan-btn:hover { background: linear-gradient(135deg, rgba(0,255,140,0.25), rgba(0,255,140,0.1)); box-shadow: 0 0 24px rgba(0,255,140,0.12); }
+.scan-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.scan-btn.scanning { animation: scanPulse 1.5s ease-in-out infinite; }
+@keyframes scanPulse { 0%,100%{box-shadow:0 0 16px rgba(0,255,140,0.1)} 50%{box-shadow:0 0 32px rgba(0,255,140,0.2)} }
+.quick-links { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.quick-link { font-size: 11px; color: var(--text-dim); padding: 4px 10px; border: 1px solid var(--border-dim); border-radius: 100px; cursor: pointer; transition: all 0.3s; background: none; font-family: var(--font-mono); }
+.quick-link:hover { color: var(--neon); border-color: var(--border-glow); }
+
+/* Results */
+.dash-results { padding: 24px; display: none; }
+.dash-results.active { display: block; animation: fadeSlideUp 0.5s; }
+.result-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+.result-address { font-size: 12px; color: var(--text-secondary); }
+.result-address code { color: var(--text-primary); background: var(--bg-elevated); padding: 2px 8px; border-radius: 4px; }
+.result-time { font-size: 11px; color: var(--text-dim); }
+.result-grid { display: grid; grid-template-columns: 180px 1fr; gap: 24px; }
+.finding-item { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border-dim); animation: findingSlide 0.4s backwards; }
+.finding-item:last-child { border-bottom: none; }
+@keyframes findingSlide { from{opacity:0;transform:translateX(-10px)} }
+.finding-icon { width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 11px; flex-shrink: 0; margin-top: 2px; }
+.finding-icon.critical,.finding-icon.high { background: var(--red-dim); color: var(--red); }
+.finding-icon.medium { background: var(--amber-dim); color: var(--amber); }
+.finding-icon.low,.finding-icon.info { background: var(--neon-ghost); color: var(--neon); }
+.finding-text { font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+.finding-severity { font-size: 9px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; margin-left: 6px; padding: 1px 6px; border-radius: 3px; }
+.finding-severity.critical,.finding-severity.high { background: var(--red-dim); color: var(--red); }
+.finding-severity.medium { background: var(--amber-dim); color: var(--amber); }
+.finding-severity.low,.finding-severity.info { background: var(--neon-ghost); color: var(--neon); }
+.breakdown-section { margin-top: 24px; }
+.breakdown-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-bottom: 14px; }
+.breakdown-item { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.breakdown-label { font-size: 11px; color: var(--text-secondary); width: 90px; text-transform: capitalize; }
+.breakdown-bar-bg { flex: 1; height: 4px; background: var(--border-dim); border-radius: 2px; overflow: hidden; }
+.breakdown-bar-fill { height: 100%; border-radius: 2px; transition: width 1.5s ease-out; width: 0; }
+.breakdown-bar-fill.low { background: var(--neon); box-shadow: 0 0 8px var(--neon-dim); }
+.breakdown-bar-fill.medium { background: var(--amber); box-shadow: 0 0 8px var(--amber-dim); }
+.breakdown-bar-fill.high { background: var(--red); box-shadow: 0 0 8px var(--red-dim); }
+.breakdown-value { font-size: 11px; color: var(--text-dim); width: 30px; text-align: right; }
+.dash-empty { padding: 60px 24px; text-align: center; }
+.dash-empty-icon { font-size: 42px; margin-bottom: 12px; opacity: 0.2; }
+.dash-empty p { color: var(--text-dim); font-size: 13px; }
+.scan-loading { padding: 50px 24px; text-align: center; display: none; }
+.scan-loading.active { display: block; }
+.loading-ring { width: 42px; height: 42px; margin: 0 auto 16px; border: 2px solid var(--border-dim); border-top-color: var(--neon); border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+@keyframes blink { 50%{opacity:0} }
+.loading-text { color: var(--text-secondary); font-size: 12px; }
+.loading-step { color: var(--text-dim); font-size: 11px; margin-top: 6px; }
+
+/* ═══ DOCS SECTION ═══ */
+#docs { scroll-margin-top: 80px; }
+.docs-container { background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: var(--radius-lg); overflow: hidden; }
+.docs-tabs { display: flex; border-bottom: 1px solid var(--border-dim); overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.docs-tab { padding: 14px 22px; font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); cursor: pointer; border: none; background: none; border-bottom: 2px solid transparent; transition: all 0.3s; white-space: nowrap; letter-spacing: 0.03em; }
+.docs-tab:hover { color: var(--text-secondary); }
+.docs-tab.active { color: var(--neon); border-bottom-color: var(--neon); background: var(--neon-ghost); }
+.docs-panel { display: none; padding: 32px 28px; animation: fadeSlideUp 0.4s; }
+.docs-panel.active { display: block; }
+.docs-panel h3 { font-family: var(--font-display); font-size: 20px; font-weight: 600; margin-bottom: 16px; }
+.docs-panel h4 { font-family: var(--font-display); font-size: 15px; font-weight: 600; color: var(--neon); margin: 24px 0 10px; }
+.docs-panel p { font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin-bottom: 12px; }
+.docs-panel ul { margin: 0 0 16px 20px; }
+.docs-panel li { font-size: 13px; color: var(--text-secondary); line-height: 1.8; margin-bottom: 4px; }
+.docs-panel li code, .docs-panel p code { background: var(--bg-elevated); color: var(--neon); padding: 1px 6px; border-radius: 3px; font-size: 12px; }
+.code-block { background: var(--bg-card); border: 1px solid var(--border-dim); border-radius: var(--radius); padding: 16px 20px; margin: 12px 0 20px; overflow-x: auto; font-size: 12.5px; line-height: 1.7; color: var(--text-primary); position: relative; }
+.code-block .comment { color: var(--text-dim); }
+.code-block .keyword { color: var(--cyan); }
+.code-block .string { color: var(--neon); }
+.code-block .flag { color: var(--amber); }
+.code-copy { position: absolute; top: 8px; right: 8px; padding: 4px 10px; background: var(--bg-elevated); border: 1px solid var(--border-dim); border-radius: 4px; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); cursor: pointer; transition: all 0.3s; }
+.code-copy:hover { color: var(--neon); border-color: var(--border-glow); }
+.docs-table { width: 100%; border-collapse: collapse; margin: 12px 0 20px; font-size: 12.5px; }
+.docs-table th { text-align: left; padding: 10px 14px; background: var(--bg-card); color: var(--neon); font-weight: 500; border: 1px solid var(--border-dim); letter-spacing: 0.03em; font-size: 11px; text-transform: uppercase; }
+.docs-table td { padding: 10px 14px; border: 1px solid var(--border-dim); color: var(--text-secondary); }
+.docs-table tr:hover td { background: var(--neon-ghost); }
+.docs-badge { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
+.docs-badge.green { background: rgba(0,255,140,0.1); color: var(--neon); }
+.docs-badge.amber { background: rgba(255,170,0,0.1); color: var(--amber); }
+.docs-badge.red { background: rgba(255,51,102,0.1); color: var(--red); }
+
+/* ═══ STEPS ═══ */
+.steps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 28px; counter-reset: step; }
+.step-num { font-family: var(--font-display); font-size: 44px; font-weight: 800; color: var(--neon-ghost); line-height: 1; margin-bottom: 14px; position: relative; }
+.step-num::after { content:''; position: absolute; bottom:-4px; left:0; width:28px; height:2px; background:var(--neon); box-shadow:0 0 8px var(--neon-dim); }
+.step-item h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.step-item p { font-size: 12.5px; color: var(--text-secondary); line-height: 1.7; }
+
+/* ═══ CTA ═══ */
+.cta-section { text-align: center; padding: 60px 24px; }
+.cta-box { background: var(--bg-surface); border: 1px solid var(--border-dim); border-radius: var(--radius-lg); padding: 56px 40px; position: relative; overflow: hidden; }
+.cta-box::before { content:''; position: absolute; top:0; left:50%; transform:translateX(-50%); width:60%; height:1px; background:linear-gradient(90deg,transparent,var(--neon-dim),transparent); }
+.cta-box h2 { font-family: var(--font-display); font-size: clamp(22px,3.5vw,34px); font-weight: 700; margin-bottom: 14px; }
+.cta-box p { color: var(--text-secondary); font-size: 13px; margin-bottom: 28px; }
+.cta-install { display: inline-flex; align-items: center; gap: 10px; padding: 12px 24px; background: var(--bg-card); border: 1px solid var(--border-glow); border-radius: var(--radius); font-size: 13px; color: var(--text-primary); cursor: pointer; transition: all 0.3s; font-family: var(--font-mono); }
+.cta-install:hover { border-color: var(--border-active); }
+.cta-install .copy-hint { font-size: 10px; color: var(--text-dim); transition: color 0.3s; }
+.cta-install:hover .copy-hint { color: var(--neon); }
+
+/* ═══ FOOTER ═══ */
+.footer { padding: 36px 0; border-top: 1px solid var(--border-dim); position: relative; z-index: 1; }
+.footer-inner { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+.footer-left { font-size: 11px; color: var(--text-dim); }
+.footer-right { display: flex; gap: 18px; }
+.footer-right a { font-size: 11px; color: var(--text-dim); }
+.footer-right a:hover { color: var(--neon); text-shadow: none; }
+
+/* ═══ SCROLL ANIMATIONS ═══ */
+.reveal { opacity: 0; transform: translateY(30px); transition: all 0.8s cubic-bezier(0.16,1,0.3,1); }
+.reveal.visible { opacity: 1; transform: translateY(0); }
+
+/* ═══ RESPONSIVE ═══ */
+@media (max-width: 768px) {
+  .result-grid { grid-template-columns: 1fr; }
+  .docs-panel { padding: 24px 18px; }
+}
+@media (max-width: 640px) {
+  .nav-links { display: none; }
+  .hero { padding: 100px 16px 60px; }
+  .input-row { flex-direction: column; }
+  .risk-showcase { gap: 20px; }
+  .hero-logo svg { width: 120px; }
+}
+</style>
+</head>
+<body>
+
+<div class="ambient-bg"></div>
+<div class="particle-field" id="particles"></div>
+
+<!-- ═══ NAV ═══ -->
+<nav class="nav" id="nav">
+  <div class="nav-inner">
+    <a href="#" class="nav-logo">
+      <svg viewBox="0 0 164 164" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="ng" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00ff8c"/><stop offset="100%" stop-color="#00e5ff"/></linearGradient><filter id="g1"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+        <circle cx="72" cy="72" r="52" fill="#0a0a14" stroke="url(#ng)" stroke-width="2" opacity="0.7"/>
+        <circle cx="72" cy="72" r="44" fill="none" stroke="url(#ng)" stroke-width="1.5" filter="url(#g1)"/>
+        <circle cx="72" cy="72" r="10" fill="none" stroke="url(#ng)" stroke-width="1.5" filter="url(#g1)"/>
+        <circle cx="72" cy="72" r="3.5" fill="#00ff8c" filter="url(#g1)"/>
+        <line x1="72" y1="20" x2="72" y2="40" stroke="#00ff8c" stroke-width="1" opacity="0.4"/>
+        <line x1="72" y1="104" x2="72" y2="124" stroke="#00ff8c" stroke-width="1" opacity="0.4"/>
+        <line x1="20" y1="72" x2="40" y2="72" stroke="#00ff8c" stroke-width="1" opacity="0.4"/>
+        <line x1="104" y1="72" x2="124" y2="72" stroke="#00ff8c" stroke-width="1" opacity="0.4"/>
+        <path d="M 36 42 L 36 32 L 46 32" fill="none" stroke="#00ff8c" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M 108 42 L 108 32 L 98 32" fill="none" stroke="#00ff8c" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M 36 102 L 36 112 L 46 112" fill="none" stroke="#00ff8c" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M 108 102 L 108 112 L 98 112" fill="none" stroke="#00ff8c" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="110" y1="110" x2="148" y2="148" stroke="url(#ng)" stroke-width="7" stroke-linecap="round"/>
+        <line x1="110" y1="110" x2="148" y2="148" stroke="#0a0a14" stroke-width="3.5" stroke-linecap="round"/>
+        <line x1="110" y1="110" x2="148" y2="148" stroke="url(#ng)" stroke-width="1" stroke-linecap="round" opacity="0.5"/>
+      </svg>
+      ProgramLens
+    </a>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#dashboard">Dashboard</a>
+      <a href="#docs">Docs</a>
+      <a href="#how-it-works">How It Works</a>
+    </div>
+    <div class="nav-social">
+      <a href="https://twitter.com/confeassy" target="_blank" rel="noopener" aria-label="Twitter">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+      </a>
+      <a href="https://github.com/eonedgeproject-code/programlens" target="_blank" rel="noopener" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.477 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0012 2z"/></svg>
+      </a>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══ HERO ═══ -->
+<section class="hero" id="hero">
+  <div class="hero-content">
+    <div class="hero-logo">
+      <svg viewBox="0 0 512 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="hg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00ff8c"/><stop offset="100%" stop-color="#00e5ff"/></linearGradient>
+          <linearGradient id="hgi" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00ff8c" stop-opacity="0.12"/><stop offset="100%" stop-color="#00e5ff" stop-opacity="0.04"/></linearGradient>
+          <filter id="hgl"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <filter id="hgl2"><feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+          <clipPath id="lc"><circle cx="256" cy="190" r="110"/></clipPath>
+        </defs>
+        <!-- Outer bg -->
+        <circle cx="256" cy="190" r="145" fill="#0a0a14" stroke="url(#hg)" stroke-width="2" opacity="0.5"/>
+        <!-- Lens ring -->
+        <circle cx="256" cy="190" r="126" fill="none" stroke="url(#hg)" stroke-width="2.5" filter="url(#hgl)"/>
+        <!-- Inner fill -->
+        <circle cx="256" cy="190" r="110" fill="url(#hgi)"/>
+        <!-- Scan lines -->
+        <g clip-path="url(#lc)" opacity="0.2">
+          <line x1="146" y1="150" x2="366" y2="150" stroke="#00ff8c" stroke-width="0.7"/>
+          <line x1="146" y1="170" x2="366" y2="170" stroke="#00ff8c" stroke-width="0.7"/>
+          <line x1="146" y1="190" x2="366" y2="190" stroke="#00ff8c" stroke-width="1"/>
+          <line x1="146" y1="210" x2="366" y2="210" stroke="#00ff8c" stroke-width="0.7"/>
+          <line x1="146" y1="230" x2="366" y2="230" stroke="#00ff8c" stroke-width="0.7"/>
+        </g>
+        <!-- Crosshairs -->
+        <line x1="256" y1="60" x2="256" y2="104" stroke="#00ff8c" stroke-width="1.2" opacity="0.4"/>
+        <line x1="256" y1="276" x2="256" y2="320" stroke="#00ff8c" stroke-width="1.2" opacity="0.4"/>
+        <line x1="126" y1="190" x2="170" y2="190" stroke="#00ff8c" stroke-width="1.2" opacity="0.4"/>
+        <line x1="342" y1="190" x2="386" y2="190" stroke="#00ff8c" stroke-width="1.2" opacity="0.4"/>
+        <!-- Targeting brackets -->
+        <path d="M 170 118 L 170 100 L 188 100" fill="none" stroke="#00ff8c" stroke-width="2" stroke-linecap="round" filter="url(#hgl)"/>
+        <path d="M 342 118 L 342 100 L 324 100" fill="none" stroke="#00ff8c" stroke-width="2" stroke-linecap="round" filter="url(#hgl)"/>
+        <path d="M 170 262 L 170 280 L 188 280" fill="none" stroke="#00ff8c" stroke-width="2" stroke-linecap="round" filter="url(#hgl)"/>
+        <path d="M 342 262 L 342 280 L 324 280" fill="none" stroke="#00ff8c" stroke-width="2" stroke-linecap="round" filter="url(#hgl)"/>
+        <!-- Center ring -->
+        <circle cx="256" cy="190" r="24" fill="none" stroke="url(#hg)" stroke-width="2" filter="url(#hgl2)"/>
+        <circle cx="256" cy="190" r="8" fill="#00ff8c" filter="url(#hgl2)"/>
+        <!-- Orbit -->
+        <ellipse cx="256" cy="190" rx="76" ry="24" fill="none" stroke="#00e5ff" stroke-width="1" opacity="0.3" transform="rotate(-25 256 190)"/>
+        <circle cx="196" cy="168" r="2.5" fill="#00e5ff" opacity="0.7" filter="url(#hgl)"/>
+        <circle cx="316" cy="212" r="2.5" fill="#00e5ff" opacity="0.7" filter="url(#hgl)"/>
+        <!-- Handle -->
+        <line x1="348" y1="286" x2="408" y2="346" stroke="url(#hg)" stroke-width="10" stroke-linecap="round" filter="url(#hgl)"/>
+        <line x1="348" y1="286" x2="408" y2="346" stroke="#0a0a14" stroke-width="5" stroke-linecap="round"/>
+        <line x1="348" y1="286" x2="408" y2="346" stroke="url(#hg)" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+        <!-- Animated scan beam -->
+        <line x1="146" y1="190" x2="366" y2="190" stroke="#00ff8c" stroke-width="1.5" opacity="0.3" filter="url(#hgl)">
+          <animate attributeName="y1" values="80;300;80" dur="3s" repeatCount="indefinite"/>
+          <animate attributeName="y2" values="80;300;80" dur="3s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0.1;0.4;0.1" dur="3s" repeatCount="indefinite"/>
+        </line>
+      </svg>
+    </div>
+    <div class="hero-badge"><span class="pulse"></span> Solana Program Security</div>
+    <h1>See through any <span class="accent">Solana program</span></h1>
+    <p class="hero-sub">Instant security analysis, risk scoring, and exploit detection for any deployed program on Solana. CLI-first. Zero trust.</p>
+    <div class="hero-actions">
+      <a href="#dashboard" class="btn btn-primary">Launch Dashboard</a>
+      <a href="#docs" class="btn">Read Docs</a>
+      <a href="https://github.com/eonedgeproject-code/programlens" target="_blank" class="btn">GitHub</a>
+    </div>
+    <div class="hero-terminal">
+      <div class="terminal-bar">
+        <div class="terminal-dot r"></div><div class="terminal-dot y"></div><div class="terminal-dot g"></div>
+        <span class="terminal-title">terminal — programlens</span>
+      </div>
+      <div class="terminal-body">
+        <div><span class="prompt">$</span> <span id="typed-cmd"></span><span id="cursor" style="color:var(--neon);animation:blink 1s step-end infinite">▌</span></div>
+        <div id="terminal-output" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+</section>
+<!-- ═══ FEATURES ═══ -->
+<section class="section" id="features">
+  <div class="container">
+    <div class="reveal"><div class="section-label">Capabilities</div><div class="section-title">Five layers of analysis</div><div class="section-desc">Every scan runs through a multi-stage pipeline. Each layer contributes to a weighted composite risk score.</div></div>
+    <div class="features-grid">
+      <div class="feature-card reveal"><div class="feature-icon">⛓</div><h3>Authority Analysis</h3><p>Checks upgrade authority, freeze authority, and mint authority status. Immediate red/green flags on program mutability.</p></div>
+      <div class="feature-card reveal"><div class="feature-icon">⚡</div><h3>Pattern Detection</h3><p>Scans BPF bytecode for known exploit signatures — missing signer checks, unchecked arithmetic, arbitrary CPI, PDA collisions.</p></div>
+      <div class="feature-card reveal"><div class="feature-icon">📊</div><h3>Behavioral Profiling</h3><p>Analyzes on-chain history: deployment age, upgrade frequency, transaction volume, error rates, and signer diversity.</p></div>
+      <div class="feature-card reveal"><div class="feature-icon">🔗</div><h3>Dependency Mapping</h3><p>Maps the CPI call graph — which programs it calls, whether they're verified, and how risk propagates through dependencies.</p></div>
+      <div class="feature-card reveal"><div class="feature-icon">🎯</div><h3>Risk Scoring</h3><p>Weighted composite score 0-100 with full breakdown. Authority (30%), Patterns (25%), Behavior (20%), Dependencies (15%), Verification (10%).</p></div>
+      <div class="feature-card reveal"><div class="feature-icon">📡</div><h3>Export & API</h3><p>Output as terminal report, JSON, or Markdown. API endpoint coming for integration into wallets and monitoring dashboards.</p></div>
+    </div>
+    <div class="risk-showcase reveal" style="margin-top:56px">
+      <div class="risk-ring" data-score="18"><svg viewBox="0 0 164 164"><circle class="ring-bg" cx="82" cy="82" r="78"/><circle class="ring-fill" cx="82" cy="82" r="78" style="stroke:var(--neon)"/></svg><div style="text-align:center;z-index:1"><div class="ring-value" style="color:var(--neon)">18</div><div class="ring-label">Risk Score</div><div class="ring-class" style="color:var(--neon)">LOW</div></div></div>
+      <div class="risk-ring" data-score="54"><svg viewBox="0 0 164 164"><circle class="ring-bg" cx="82" cy="82" r="78"/><circle class="ring-fill" cx="82" cy="82" r="78" style="stroke:var(--amber)"/></svg><div style="text-align:center;z-index:1"><div class="ring-value" style="color:var(--amber)">54</div><div class="ring-label">Risk Score</div><div class="ring-class" style="color:var(--amber)">MEDIUM</div></div></div>
+      <div class="risk-ring" data-score="87"><svg viewBox="0 0 164 164"><circle class="ring-bg" cx="82" cy="82" r="78"/><circle class="ring-fill" cx="82" cy="82" r="78" style="stroke:var(--red)"/></svg><div style="text-align:center;z-index:1"><div class="ring-value" style="color:var(--red)">87</div><div class="ring-label">Risk Score</div><div class="ring-class" style="color:var(--red)">CRITICAL</div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ DASHBOARD ═══ -->
+<section class="section" id="dashboard">
+  <div class="container">
+    <div class="reveal"><div class="section-label">Live Analysis</div><div class="section-title">Dashboard</div><div class="section-desc">Paste any Solana program address and get an instant security report.</div></div>
+    <div class="dashboard-container reveal">
+      <div class="dash-header">
+        <div class="dash-header-left"><div class="dash-status"><span class="dot"></span> Mainnet</div></div>
+        <button class="wallet-btn" id="walletBtn" onclick="openWalletModal()"><span class="wallet-dot"></span><span id="walletBtnText">Connect Wallet</span></button>
+      </div>
+      <div class="dash-input-area">
+        <div class="input-row">
+          <input type="text" class="program-input" id="programInput" placeholder="Enter Solana program address..." spellcheck="false" autocomplete="off">
+          <button class="scan-btn" id="scanBtn" onclick="startScan()">Scan</button>
+        </div>
+        <div class="quick-links">
+          <button class="quick-link" onclick="setAddress('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4')">Jupiter v6</button>
+          <button class="quick-link" onclick="setAddress('6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P')">Pump.fun</button>
+          <button class="quick-link" onclick="setAddress('whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc')">Orca Whirlpools</button>
+          <button class="quick-link" onclick="setAddress('675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8')">Raydium AMM</button>
+        </div>
+      </div>
+      <div class="scan-loading" id="scanLoading"><div class="loading-ring"></div><div class="loading-text">Analyzing program...</div><div class="loading-step" id="loadingStep">Fetching account info</div></div>
+      <div class="dash-results" id="dashResults"></div>
+      <div class="dash-empty" id="dashEmpty"><div class="dash-empty-icon">🔍</div><p>Enter a program address above to begin analysis</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ DOCS ═══ -->
+<section class="section" id="docs">
+  <div class="container">
+    <div class="reveal"><div class="section-label">Documentation</div><div class="section-title">Docs</div><div class="section-desc">Everything you need to install, use, and integrate ProgramLens.</div></div>
+    <div class="docs-container reveal">
+      <div class="docs-tabs">
+        <button class="docs-tab active" onclick="switchTab('quickstart')">Quickstart</button>
+        <button class="docs-tab" onclick="switchTab('cli')">CLI Reference</button>
+        <button class="docs-tab" onclick="switchTab('scoring')">Risk Scoring</button>
+        <button class="docs-tab" onclick="switchTab('analyzers')">Analyzers</button>
+        <button class="docs-tab" onclick="switchTab('api')">API</button>
+        <button class="docs-tab" onclick="switchTab('config')">Configuration</button>
+      </div>
+
+      <!-- QUICKSTART -->
+      <div class="docs-panel active" id="panel-quickstart">
+        <h3>Quickstart</h3>
+        <p>Get ProgramLens running in under 30 seconds.</p>
+        <h4>Installation</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">$</span> pip install programlens</div>
+        <p>Or install from source:</p>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">$</span> git clone https://github.com/eonedgeproject-code/programlens.git<br><span class="keyword">$</span> cd programlens<br><span class="keyword">$</span> pip install -e .</div>
+        <h4>Requirements</h4>
+        <ul>
+          <li>Python <code>3.11+</code></li>
+          <li><code>solders</code> — Solana SDK for Python</li>
+          <li><code>httpx</code> — Async HTTP client</li>
+          <li><code>rich</code> — Terminal formatting</li>
+          <li><code>base58</code> — Base58 encoding</li>
+        </ul>
+        <h4>Your First Scan</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="comment"># Quick scan of Pump.fun</span><br><span class="keyword">$</span> programlens 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P<br><br><span class="comment"># Deep scan with full analysis</span><br><span class="keyword">$</span> programlens 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P <span class="flag">--deep</span><br><br><span class="comment"># Export as JSON</span><br><span class="keyword">$</span> programlens 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P <span class="flag">--format</span> json<br><br><span class="comment"># Save markdown report</span><br><span class="keyword">$</span> programlens 6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P <span class="flag">--format</span> md <span class="flag">-o</span> report.md</div>
+        <h4>Python API</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">import</span> asyncio<br><span class="keyword">from</span> programlens.core <span class="keyword">import</span> ProgramLens<br><span class="keyword">from</span> programlens.config <span class="keyword">import</span> AnalysisConfig<br><br>config = AnalysisConfig(deep_scan=<span class="string">True</span>)<br>lens = ProgramLens(config)<br><br><span class="keyword">async def</span> <span class="string">main</span>():<br>&nbsp;&nbsp;report = <span class="keyword">await</span> lens.analyze(<span class="string">"6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"</span>)<br>&nbsp;&nbsp;lens.print_report(report)<br>&nbsp;&nbsp;<span class="keyword">print</span>(f<span class="string">"Risk: {report.risk_score}/100 ({report.classification})"</span>)<br><br>asyncio.run(main())</div>
+      </div>
+
+      <!-- CLI REFERENCE -->
+      <div class="docs-panel" id="panel-cli">
+        <h3>CLI Reference</h3>
+        <p>Complete command-line interface documentation.</p>
+        <h4>Usage</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button>programlens &lt;ADDRESS&gt; [OPTIONS]</div>
+        <h4>Arguments</h4>
+        <table class="docs-table">
+          <tr><th>Argument</th><th>Description</th><th>Required</th></tr>
+          <tr><td><code>ADDRESS</code></td><td>Solana program address to analyze (base58)</td><td>Yes</td></tr>
+        </table>
+        <h4>Options</h4>
+        <table class="docs-table">
+          <tr><th>Flag</th><th>Description</th><th>Default</th></tr>
+          <tr><td><code>--deep</code></td><td>Run deep analysis (more RPC calls, slower but thorough)</td><td><code>false</code></td></tr>
+          <tr><td><code>--format</code></td><td>Output format: <code>terminal</code>, <code>json</code>, <code>md</code></td><td><code>terminal</code></td></tr>
+          <tr><td><code>--output, -o</code></td><td>File path for json/md output</td><td>stdout</td></tr>
+          <tr><td><code>--rpc</code></td><td>Custom Solana RPC endpoint URL</td><td>mainnet-beta</td></tr>
+          <tr><td><code>--timeout</code></td><td>RPC request timeout in seconds</td><td><code>30</code></td></tr>
+          <tr><td><code>--version, -v</code></td><td>Show version and exit</td><td>—</td></tr>
+        </table>
+        <h4>Examples</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="comment"># Basic scan</span><br><span class="keyword">$</span> programlens JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4<br><br><span class="comment"># Deep scan with custom RPC</span><br><span class="keyword">$</span> programlens JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 <span class="flag">--deep</span> <span class="flag">--rpc</span> https://your-rpc.com<br><br><span class="comment"># Pipe JSON to jq</span><br><span class="keyword">$</span> programlens JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 <span class="flag">--format</span> json | jq '.risk_score'<br><br><span class="comment"># Batch scan multiple programs</span><br><span class="keyword">$</span> cat programs.txt | xargs -I {} programlens {} <span class="flag">--format</span> json</div>
+      </div>
+
+      <!-- RISK SCORING -->
+      <div class="docs-panel" id="panel-scoring">
+        <h3>Risk Scoring</h3>
+        <p>ProgramLens produces a composite risk score from 0-100, weighted across five analysis categories.</p>
+        <h4>Score Categories</h4>
+        <table class="docs-table">
+          <tr><th>Category</th><th>Weight</th><th>What It Measures</th></tr>
+          <tr><td>Authority</td><td>30%</td><td>Upgrade authority status, mutability, owner verification</td></tr>
+          <tr><td>Patterns</td><td>25%</td><td>Known exploit signatures in BPF bytecode</td></tr>
+          <tr><td>Behavior</td><td>20%</td><td>Deployment age, tx volume, error rates, upgrade frequency</td></tr>
+          <tr><td>Dependencies</td><td>15%</td><td>CPI call graph, unverified program interactions</td></tr>
+          <tr><td>Verification</td><td>10%</td><td>Source code verified, IDL availability</td></tr>
+        </table>
+        <h4>Risk Classifications</h4>
+        <table class="docs-table">
+          <tr><th>Score Range</th><th>Classification</th><th>Meaning</th></tr>
+          <tr><td>0 – 30</td><td><span class="docs-badge green">LOW</span></td><td>No major concerns detected. Program appears safe for interaction.</td></tr>
+          <tr><td>31 – 60</td><td><span class="docs-badge amber">MEDIUM</span></td><td>Some concerns identified. Review findings before interacting.</td></tr>
+          <tr><td>61 – 85</td><td><span class="docs-badge red">HIGH</span></td><td>Significant risks found. Exercise caution.</td></tr>
+          <tr><td>86 – 100</td><td><span class="docs-badge red">CRITICAL</span></td><td>Major red flags. Avoid interaction unless fully understood.</td></tr>
+        </table>
+        <h4>Score Formula</h4>
+        <div class="code-block">composite = (authority × 0.30) + (patterns × 0.25) + (behavior × 0.20) + (dependencies × 0.15) + (verification × 0.10)<br><br>final_score = clamp(composite, 0, 100)</div>
+        <p>Each sub-score ranges from 0-100 independently. The composite is a weighted sum clamped to the 0-100 range. Known programs (System Program, Token Program, Jupiter, etc.) receive automatic score discounts.</p>
+      </div>
+
+      <!-- ANALYZERS -->
+      <div class="docs-panel" id="panel-analyzers">
+        <h3>Analyzers</h3>
+        <p>ProgramLens runs five sequential analyzers in its pipeline.</p>
+
+        <h4>1. Authority Analyzer</h4>
+        <p>Determines if the program can be modified by checking upgrade authority status on the BPF Loader Upgradeable program data account.</p>
+        <ul>
+          <li><strong>Upgrade authority ACTIVE</strong> — program can be changed at any time by the authority holder <span class="docs-badge red">HIGH</span></li>
+          <li><strong>Upgrade authority REVOKED</strong> — program is immutable, cannot be changed <span class="docs-badge green">LOW</span></li>
+          <li><strong>BPF Loader v2</strong> — inherently immutable <span class="docs-badge green">LOW</span></li>
+        </ul>
+
+        <h4>2. Pattern Analyzer</h4>
+        <p>Parses raw BPF bytecode and runs heuristic checks for known vulnerability patterns:</p>
+        <table class="docs-table">
+          <tr><th>Pattern</th><th>Severity</th><th>Description</th></tr>
+          <tr><td><code>missing_signer_check</code></td><td><span class="docs-badge red">HIGH</span></td><td>Instruction handler missing signer verification</td></tr>
+          <tr><td><code>unchecked_arithmetic</code></td><td><span class="docs-badge amber">MEDIUM</span></td><td>Arithmetic without overflow protection</td></tr>
+          <tr><td><code>arbitrary_cpi</code></td><td><span class="docs-badge red">CRITICAL</span></td><td>CPI with unchecked program ID</td></tr>
+          <tr><td><code>pda_seed_collision</code></td><td><span class="docs-badge amber">MEDIUM</span></td><td>PDA derivation with predictable seeds</td></tr>
+          <tr><td><code>owner_check_missing</code></td><td><span class="docs-badge red">HIGH</span></td><td>Account owner not verified before use</td></tr>
+          <tr><td><code>closing_account_unsafe</code></td><td><span class="docs-badge amber">MEDIUM</span></td><td>Account closed without zeroing data</td></tr>
+        </table>
+
+        <h4>3. Behavior Analyzer</h4>
+        <p>Samples recent transaction history to profile program activity — age, usage volume, error rates, and upgrade frequency. New programs (&lt;7 days) and low-activity programs are flagged.</p>
+
+        <h4>4. Dependency Analyzer</h4>
+        <p>Fetches recent transactions and maps all CPI (Cross-Program Invocation) targets. Known programs (Token Program, Jupiter, etc.) are whitelisted. Unknown/unverified CPI targets increase the risk score.</p>
+
+        <h4>5. Scoring Engine</h4>
+        <p>Combines all analyzer outputs into a single weighted composite score with classification and detailed breakdown.</p>
+      </div>
+
+      <!-- API -->
+      <div class="docs-panel" id="panel-api">
+        <h3>API Reference</h3>
+        <p>Use ProgramLens programmatically in your Python applications.</p>
+
+        <h4>Core Classes</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">from</span> programlens.core <span class="keyword">import</span> ProgramLens<br><span class="keyword">from</span> programlens.config <span class="keyword">import</span> AnalysisConfig, ScoringWeights<br><br><span class="comment"># Custom config</span><br>config = AnalysisConfig(<br>&nbsp;&nbsp;rpc_url=<span class="string">"https://your-rpc.com"</span>,<br>&nbsp;&nbsp;deep_scan=<span class="string">True</span>,<br>&nbsp;&nbsp;timeout=<span class="string">30.0</span>,<br>&nbsp;&nbsp;output_format=<span class="string">"json"</span>,<br>&nbsp;&nbsp;scoring=ScoringWeights(<br>&nbsp;&nbsp;&nbsp;&nbsp;authority=<span class="string">0.35</span>,<br>&nbsp;&nbsp;&nbsp;&nbsp;patterns=<span class="string">0.25</span>,<br>&nbsp;&nbsp;&nbsp;&nbsp;behavior=<span class="string">0.15</span>,<br>&nbsp;&nbsp;&nbsp;&nbsp;dependencies=<span class="string">0.15</span>,<br>&nbsp;&nbsp;&nbsp;&nbsp;verification=<span class="string">0.10</span>,<br>&nbsp;&nbsp;),<br>)<br><br>lens = ProgramLens(config)</div>
+
+        <h4>AnalysisReport Object</h4>
+        <table class="docs-table">
+          <tr><th>Field</th><th>Type</th><th>Description</th></tr>
+          <tr><td><code>address</code></td><td>str</td><td>Analyzed program address</td></tr>
+          <tr><td><code>risk_score</code></td><td>int</td><td>Composite score 0-100</td></tr>
+          <tr><td><code>classification</code></td><td>str</td><td>LOW / MEDIUM / HIGH / CRITICAL</td></tr>
+          <tr><td><code>findings</code></td><td>list[dict]</td><td>All findings with severity and description</td></tr>
+          <tr><td><code>score_breakdown</code></td><td>dict</td><td>Per-category raw/weighted scores</td></tr>
+          <tr><td><code>metadata</code></td><td>dict</td><td>Scan metadata (size, tx count, etc.)</td></tr>
+          <tr><td><code>elapsed_seconds</code></td><td>float</td><td>Total analysis time</td></tr>
+        </table>
+
+        <h4>Standalone Analyzers</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">from</span> programlens.utils.rpc <span class="keyword">import</span> SolanaRPC<br><span class="keyword">from</span> programlens.analyzers <span class="keyword">import</span> AuthorityAnalyzer<br><br>rpc = SolanaRPC(rpc_url=<span class="string">"https://api.mainnet-beta.solana.com"</span>)<br>auth = AuthorityAnalyzer(rpc)<br><br>result = <span class="keyword">await</span> auth.analyze(<span class="string">"6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P"</span>)<br><span class="keyword">print</span>(result.upgrade_authority_active)  <span class="comment"># True/False</span><br><span class="keyword">print</span>(result.findings)  <span class="comment"># list of findings</span></div>
+
+        <h4>REST API (Coming Soon)</h4>
+        <div class="code-block"><span class="comment"># Planned endpoint</span><br>GET /api/v1/analyze/{address}?deep=true<br><br><span class="comment"># Response</span><br>{<br>&nbsp;&nbsp;<span class="string">"risk_score"</span>: 23,<br>&nbsp;&nbsp;<span class="string">"classification"</span>: <span class="string">"LOW"</span>,<br>&nbsp;&nbsp;<span class="string">"findings"</span>: [...],<br>&nbsp;&nbsp;<span class="string">"score_breakdown"</span>: {...}<br>}</div>
+      </div>
+
+      <!-- CONFIGURATION -->
+      <div class="docs-panel" id="panel-config">
+        <h3>Configuration</h3>
+        <p>ProgramLens is configurable through the <code>AnalysisConfig</code> dataclass or CLI flags.</p>
+
+        <h4>AnalysisConfig Fields</h4>
+        <table class="docs-table">
+          <tr><th>Field</th><th>Type</th><th>Default</th><th>Description</th></tr>
+          <tr><td><code>rpc_url</code></td><td>str</td><td>mainnet-beta</td><td>Solana RPC endpoint</td></tr>
+          <tr><td><code>deep_scan</code></td><td>bool</td><td>False</td><td>Enable extended analysis</td></tr>
+          <tr><td><code>timeout</code></td><td>float</td><td>30.0</td><td>RPC request timeout (seconds)</td></tr>
+          <tr><td><code>max_retries</code></td><td>int</td><td>3</td><td>RPC retry attempts</td></tr>
+          <tr><td><code>output_format</code></td><td>str</td><td>terminal</td><td>terminal / json / md</td></tr>
+          <tr><td><code>output_path</code></td><td>str?</td><td>None</td><td>File path for output</td></tr>
+        </table>
+
+        <h4>Custom Scoring Weights</h4>
+        <p>Override the default weights to prioritize what matters most for your use case. Weights must sum to 1.0.</p>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">from</span> programlens.config <span class="keyword">import</span> ScoringWeights<br><br><span class="comment"># Prioritize authority and patterns</span><br>weights = ScoringWeights(<br>&nbsp;&nbsp;authority=<span class="string">0.40</span>,<br>&nbsp;&nbsp;patterns=<span class="string">0.30</span>,<br>&nbsp;&nbsp;behavior=<span class="string">0.10</span>,<br>&nbsp;&nbsp;dependencies=<span class="string">0.10</span>,<br>&nbsp;&nbsp;verification=<span class="string">0.10</span>,<br>)<br><br><span class="keyword">assert</span> weights.validate()  <span class="comment"># Must sum to 1.0</span></div>
+
+        <h4>Behavior Thresholds</h4>
+        <div class="code-block"><button class="code-copy" onclick="copyCode(this)">copy</button><span class="keyword">from</span> programlens.config <span class="keyword">import</span> BehaviorConfig<br><br>behavior = BehaviorConfig(<br>&nbsp;&nbsp;min_age_days=<span class="string">7</span>,&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment"># Flag programs younger than 7 days</span><br>&nbsp;&nbsp;max_upgrades_per_week=<span class="string">2</span>,&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment"># Flag if upgraded more than 2x/week</span><br>&nbsp;&nbsp;min_unique_signers=<span class="string">5</span>,&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment"># Low signer diversity threshold</span><br>&nbsp;&nbsp;low_tx_threshold=<span class="string">100</span>,&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span class="comment"># Flag low transaction count</span><br>&nbsp;&nbsp;high_tx_threshold=<span class="string">100_000</span>,&nbsp;&nbsp;<span class="comment"># High tx = likely legitimate</span><br>)</div>
+
+        <h4>Known Programs Whitelist</h4>
+        <p>ProgramLens maintains a built-in whitelist of verified programs. Known programs receive automatic score discounts. Current whitelist includes: System Program, Token Program, Token-2022, Associated Token, Compute Budget, Metaplex Metadata, Raydium AMM, Orca Whirlpools, Jupiter v6, and Pump.fun.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ HOW IT WORKS ═══ -->
+<section class="section" id="how-it-works">
+  <div class="container">
+    <div class="reveal"><div class="section-label">Pipeline</div><div class="section-title">How it works</div><div class="section-desc">Four steps from address to actionable intelligence.</div></div>
+    <div class="steps-grid">
+      <div class="step-item reveal"><div class="step-num">01</div><h3>Input Program Address</h3><p>Paste any Solana program address — mainnet or devnet. We validate it's an executable BPF program before scanning.</p></div>
+      <div class="step-item reveal"><div class="step-num">02</div><h3>Fetch On-Chain Data</h3><p>We pull account info, bytecode, transaction history, and CPI logs directly from the Solana RPC. No third-party APIs.</p></div>
+      <div class="step-item reveal"><div class="step-num">03</div><h3>Run Analysis Pipeline</h3><p>Five analyzers execute in sequence: authority, pattern matching, behavioral profiling, dependency mapping, and scoring.</p></div>
+      <div class="step-item reveal"><div class="step-num">04</div><h3>Get Risk Report</h3><p>Receive a structured report with composite risk score, severity-ranked findings, and export options.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ CTA ═══ -->
+<section class="section cta-section">
+  <div class="container">
+    <div class="cta-box reveal">
+      <h2>Start scanning programs</h2>
+      <p>Install the CLI and run your first analysis in under 30 seconds.</p>
+      <div class="cta-install" onclick="copyInstall()"><span style="color:var(--neon)">$</span><span>pip install programlens</span><span class="copy-hint" id="copyHint">click to copy</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ FOOTER ═══ -->
+<footer class="footer">
+  <div class="container">
+    <div class="footer-inner">
+      <div class="footer-left">ProgramLens v0.1.0 — Built by <a href="https://twitter.com/confeassy" target="_blank">@confeassy</a></div>
+      <div class="footer-right">
+        <a href="https://twitter.com/confeassy" target="_blank">Twitter</a>
+        <a href="https://github.com/eonedgeproject-code/programlens" target="_blank">GitHub</a>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<!-- ═══ WALLET MODAL ═══ -->
+<div class="wallet-modal-overlay" id="walletModal">
+  <div class="wallet-modal">
+    <h3>Connect Wallet</h3>
+    <p>Select a wallet to connect to ProgramLens</p>
+    <div id="walletOptions"></div>
+    <button class="wallet-modal-close" onclick="closeWalletModal()">Cancel</button>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   PROGRAMLENS — APPLICATION LOGIC
+   ═══════════════════════════════════════════════════════════════ */
+
+// PARTICLES
+(function(){const f=document.getElementById('particles');for(let i=0;i<28;i++){const p=document.createElement('div');p.className='particle';p.style.left=Math.random()*100+'%';p.style.animationDuration=(8+Math.random()*15)+'s';p.style.animationDelay=Math.random()*10+'s';const s=(1+Math.random()*2)+'px';p.style.width=s;p.style.height=s;f.appendChild(p)}})();
+
+// NAV SCROLL
+window.addEventListener('scroll',()=>{document.getElementById('nav').classList.toggle('scrolled',window.scrollY>50)});
+
+// SCROLL REVEAL
+const observer=new IntersectionObserver((entries)=>{entries.forEach((e,i)=>{if(e.isIntersecting){setTimeout(()=>e.target.classList.add('visible'),i*80);observer.unobserve(e.target)}})},{threshold:0.1,rootMargin:'0px 0px -40px 0px'});
+document.querySelectorAll('.reveal').forEach(el=>observer.observe(el));
+
+// RISK RINGS
+const ringObs=new IntersectionObserver((entries)=>{entries.forEach(entry=>{if(entry.isIntersecting){const r=entry.target;const s=parseInt(r.dataset.score);const c=2*Math.PI*78;r.querySelector('.ring-fill').style.strokeDashoffset=c-(s/100)*c;ringObs.unobserve(r)}})},{threshold:0.5});
+document.querySelectorAll('.risk-ring[data-score]').forEach(r=>ringObs.observe(r));
+
+// TERMINAL TYPING
+(function(){const cmd='programlens 6EF8rr...4sKfR --deep';const output=[{text:'',delay:600},{text:'<span class="output">╔══════════════════════════════════════════╗</span>',delay:80},{text:'<span class="output">║  PROGRAMLENS — ANALYSIS COMPLETE         ║</span>',delay:80},{text:'<span class="output">╠══════════════════════════════════════════╣</span>',delay:80},{text:'<span class="output">║  Risk Score: </span><span class="risk-low">23 / 100  [■■░░░░░░░░] LOW</span>',delay:100},{text:'<span class="output">╠══════════════════════════════════════════╣</span>',delay:80},{text:'<span class="risk-low">  ✓ Upgrade authority REVOKED (immutable)</span>',delay:120},{text:'<span class="risk-low">  ✓ No known exploit patterns detected</span>',delay:120},{text:'<span class="output">  ⚠ Program age: 142 days</span>',delay:120},{text:'<span class="risk-low">  ✓ Active: 100,000+ transactions</span>',delay:120},{text:'<span class="output">╚══════════════════════════════════════════╝</span>',delay:80}];let ci=0;const ce=document.getElementById('typed-cmd');const oe=document.getElementById('terminal-output');function tc(){if(ci<cmd.length){ce.textContent+=cmd[ci];ci++;setTimeout(tc,30+Math.random()*40)}else{document.getElementById('cursor').style.display='none';setTimeout(so,400)}}let li=0;function so(){if(li<output.length){const l=output[li];const d=document.createElement('div');d.innerHTML=l.text;d.style.opacity='0';d.style.transform='translateY(4px)';d.style.transition='all 0.3s';oe.appendChild(d);requestAnimationFrame(()=>{d.style.opacity='1';d.style.transform='translateY(0)'});li++;setTimeout(so,l.delay)}}setTimeout(tc,1800)})();
+
+// DOCS TABS
+function switchTab(id){document.querySelectorAll('.docs-tab').forEach(t=>t.classList.remove('active'));document.querySelectorAll('.docs-panel').forEach(p=>p.classList.remove('active'));document.getElementById('panel-'+id).classList.add('active');event.target.classList.add('active')}
+
+// CODE COPY
+function copyCode(btn){const block=btn.parentElement;const code=block.textContent.replace('copy','').trim();navigator.clipboard.writeText(code).then(()=>{btn.textContent='copied!';btn.style.color='var(--neon)';setTimeout(()=>{btn.textContent='copy';btn.style.color=''},2000)})}
+
+// WALLET
+let connectedWallet=null;let connectedAddress=null;
+const WALLETS=[{name:'Phantom',key:'phantom',check:()=>window.phantom?.solana?.isPhantom,connect:()=>window.phantom.solana.connect(),icon:'👻'},{name:'Solflare',key:'solflare',check:()=>window.solflare?.isSolflare,connect:()=>window.solflare.connect(),icon:'🔆'},{name:'Backpack',key:'backpack',check:()=>window.backpack?.isBackpack,connect:()=>window.backpack.connect(),icon:'🎒'},{name:'Glow',key:'glow',check:()=>window.glow?.isGlow,connect:()=>window.glow.connect(),icon:'✨'}];
+
+function openWalletModal(){if(connectedWallet){disconnectWallet();return}const m=document.getElementById('walletModal');const o=document.getElementById('walletOptions');o.innerHTML='';WALLETS.forEach(w=>{const d=w.check();const div=document.createElement('div');div.className='wallet-option';if(d)div.onclick=()=>connectWallet(w);else div.style.opacity='0.4';div.innerHTML=`<div class="wallet-icon-placeholder">${w.icon}</div><div class="wallet-option-info"><div class="name">${w.name}</div><div class="${d?'detected':'not-detected'}">${d?'Detected':'Not installed'}</div></div>`;o.appendChild(div)});m.classList.add('active')}
+function closeWalletModal(){document.getElementById('walletModal').classList.remove('active')}
+async function connectWallet(w){try{const r=await w.connect();const pk=r.publicKey?r.publicKey.toString():r.toString();connectedWallet=w;connectedAddress=pk;document.getElementById('walletBtn').classList.add('connected');document.getElementById('walletBtnText').textContent=pk.slice(0,4)+'...'+pk.slice(-4);closeWalletModal()}catch(e){console.error('Wallet connection failed:',e)}}
+function disconnectWallet(){connectedWallet=null;connectedAddress=null;document.getElementById('walletBtn').classList.remove('connected');document.getElementById('walletBtnText').textContent='Connect Wallet'}
+document.getElementById('walletModal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeWalletModal()});
+
+// DASHBOARD
+const RPC_URL='https://api.mainnet-beta.solana.com';
+const KNOWN_PROGRAMS={'11111111111111111111111111111111':'System Program','TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA':'Token Program','TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb':'Token-2022','ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL':'Associated Token','ComputeBudget111111111111111111111111111111':'Compute Budget','metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s':'Metaplex Metadata','675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8':'Raydium AMM','whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc':'Orca Whirlpools','JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4':'Jupiter v6','6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P':'Pump.fun'};
+const BPF_LOADER_V2='BPFLoader2111111111111111111111111111111111';const BPF_LOADER_V3='BPFLoaderUpgradeab1e11111111111111111111111';
+
+function setAddress(a){document.getElementById('programInput').value=a}
+async function rpcCall(method,params){const r=await fetch(RPC_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});const d=await r.json();if(d.error)throw new Error(d.error.message);return d.result}
+function updateLoadingStep(t){const e=document.getElementById('loadingStep');if(e)e.textContent=t}
+
+async function startScan(){
+  const address=document.getElementById('programInput').value.trim();if(!address||address.length<32)return;
+  const scanBtn=document.getElementById('scanBtn');const loading=document.getElementById('scanLoading');const results=document.getElementById('dashResults');const empty=document.getElementById('dashEmpty');
+  scanBtn.disabled=true;scanBtn.classList.add('scanning');scanBtn.textContent='Scanning...';loading.classList.add('active');results.classList.remove('active');empty.style.display='none';
+  const findings=[];const scores={authority:0,patterns:0,behavior:0,dependencies:0,verification:50};const startTime=performance.now();
+  try{
+    updateLoadingStep('Checking authority status...');
+    const ai=await rpcCall('getAccountInfo',[address,{encoding:'base64',commitment:'confirmed'}]);
+    if(!ai||!ai.value)throw new Error('Program account not found');
+    const account=ai.value;if(!account.executable){findings.push({description:'Address is NOT an executable program',severity:'CRITICAL',score:100});scores.authority=100}else{
+      if(KNOWN_PROGRAMS[address])findings.push({description:`Known program: ${KNOWN_PROGRAMS[address]}`,severity:'INFO',score:0});
+      if(account.owner===BPF_LOADER_V3){try{const raw=Uint8Array.from(atob(account.data[0]),c=>c.charCodeAt(0));if(raw.length>=36){const pda=base58Encode(raw.slice(4,36));updateLoadingStep('Checking upgrade authority...');const pd=await rpcCall('getAccountInfo',[pda,{encoding:'base64',commitment:'confirmed'}]);if(pd&&pd.value){const pdr=Uint8Array.from(atob(pd.value.data[0]),c=>c.charCodeAt(0));if(pdr.length>=45){if(pdr[12]===1){const auth=base58Encode(pdr.slice(13,45));findings.push({description:`Upgrade authority is ACTIVE: ${auth.slice(0,6)}...${auth.slice(-4)}`,severity:'HIGH',score:30});scores.authority=40}else{findings.push({description:'Upgrade authority is REVOKED (immutable)',severity:'INFO',score:0})}}}}}catch(e){findings.push({description:'Could not parse program data',severity:'MEDIUM',score:15});scores.authority=15}}
+      else if(account.owner===BPF_LOADER_V2){findings.push({description:'BPF Loader v2 (immutable)',severity:'INFO',score:0})}
+    }
+    updateLoadingStep('Analyzing transaction history...');
+    const sigs=await rpcCall('getSignaturesForAddress',[address,{limit:50}]);
+    if(sigs&&sigs.length>0){const now=Math.floor(Date.now()/1000);const ts=sigs.filter(s=>s.blockTime).map(s=>s.blockTime);const oldest=Math.min(...ts);const age=(now-oldest)/86400;
+      if(age<7){findings.push({description:`Program is very new (${age.toFixed(1)} days)`,severity:'HIGH',score:25});scores.behavior=30}else if(age<30){findings.push({description:`Program is relatively new (${age.toFixed(1)} days)`,severity:'MEDIUM',score:10});scores.behavior=15}else findings.push({description:`Program age: ${Math.floor(age)} days`,severity:'INFO',score:0});
+      const errs=sigs.filter(s=>s.err).length;if(errs>sigs.length*0.5){findings.push({description:`High error rate: ${errs}/${sigs.length} failed`,severity:'MEDIUM',score:15});scores.behavior+=15}
+      if(sigs.length>=50)findings.push({description:'Active program (50+ tx in sample)',severity:'INFO',score:0});else if(sigs.length<10){findings.push({description:`Low tx count (${sigs.length})`,severity:'MEDIUM',score:10});scores.behavior+=15}
+    }else{findings.push({description:'No transaction history found',severity:'HIGH',score:25});scores.behavior=25}
+
+    updateLoadingStep('Mapping CPI dependencies...');
+    const cp=new Set();if(sigs&&sigs.length>0){for(const si of sigs.slice(0,5)){try{const tx=await rpcCall('getTransaction',[si.signature,{encoding:'jsonParsed',maxSupportedTransactionVersion:0}]);if(tx){(tx.transaction?.message?.instructions||[]).forEach(i=>{if(i.programId&&i.programId!==address)cp.add(i.programId)});(tx.meta?.innerInstructions||[]).forEach(ig=>(ig.instructions||[]).forEach(i=>{if(i.programId&&i.programId!==address)cp.add(i.programId)}))}}catch(e){}}
+      const kn=[];let unk=0;cp.forEach(p=>{if(KNOWN_PROGRAMS[p])kn.push(KNOWN_PROGRAMS[p]);else unk++});
+      if(kn.length)findings.push({description:`Known deps: ${kn.join(', ')}`,severity:'INFO',score:0});
+      if(unk>0){findings.push({description:`CPI to ${unk} unverified program(s)`,severity:unk>2?'HIGH':'MEDIUM',score:Math.min(40,unk*15)});scores.dependencies=Math.min(100,unk*20)}
+      if(cp.size===0)findings.push({description:'No CPI dependencies detected',severity:'INFO',score:0})}
+
+    updateLoadingStep('Calculating risk score...');await new Promise(r=>setTimeout(r,300));
+    const W={authority:0.30,patterns:0.25,behavior:0.20,dependencies:0.15,verification:0.10};let total=0;const bd={};
+    for(const[c,w]of Object.entries(W)){const raw=scores[c]||0;total+=raw*w;bd[c]={raw,weight:w,weighted:raw*w}}
+    total=Math.min(100,Math.max(0,Math.round(total)));let cls;if(total<=30)cls='LOW';else if(total<=60)cls='MEDIUM';else if(total<=85)cls='HIGH';else cls='CRITICAL';
+    renderResults(address,total,cls,findings,bd,((performance.now()-startTime)/1000).toFixed(2));
+  }catch(err){findings.push({description:`Error: ${err.message}`,severity:'HIGH',score:0});renderResults(address,0,'ERROR',findings,{},'0.00')}
+  finally{scanBtn.disabled=false;scanBtn.classList.remove('scanning');scanBtn.textContent='Scan';loading.classList.remove('active')}
+}
+
+function renderResults(address,score,classification,findings,breakdown,elapsed){
+  const c=document.getElementById('dashResults');const cc=classification==='LOW'?'var(--neon)':classification==='MEDIUM'?'var(--amber)':'var(--red)';
+  const circ=2*Math.PI*58;const off=circ-(score/100)*circ;
+  const sev={CRITICAL:0,HIGH:1,MEDIUM:2,LOW:3,INFO:4};findings.sort((a,b)=>(sev[a.severity]??5)-(sev[b.severity]??5));
+  let fh='';findings.forEach((f,i)=>{const s=f.severity.toLowerCase();const ic=s==='critical'||s==='high'?'⚠':s==='medium'?'◆':'✓';fh+=`<div class="finding-item" style="animation-delay:${i*0.08}s"><div class="finding-icon ${s}">${ic}</div><div><span class="finding-text">${f.description}</span><span class="finding-severity ${s}">${f.severity}</span></div></div>`});
+  let bh='';for(const[cat,v]of Object.entries(breakdown)){const bc=v.raw<=30?'low':v.raw<=60?'medium':'high';bh+=`<div class="breakdown-item"><span class="breakdown-label">${cat}</span><div class="breakdown-bar-bg"><div class="breakdown-bar-fill ${bc}" data-width="${v.raw}"></div></div><span class="breakdown-value">${v.raw}</span></div>`}
+  c.innerHTML=`<div class="result-header"><div class="result-address">Target: <code>${address.slice(0,8)}...${address.slice(-6)}</code></div><div class="result-time">${elapsed}s</div></div><div class="result-grid"><div class="result-score-area" style="display:flex;flex-direction:column;align-items:center;justify-content:center"><div class="risk-ring" style="width:140px;height:140px"><svg viewBox="0 0 124 124"><circle cx="62" cy="62" r="58" fill="none" stroke="rgba(0,255,140,0.06)" stroke-width="3"/><circle cx="62" cy="62" r="58" fill="none" stroke="${cc}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ}" style="transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset 1.5s ease-out;filter:drop-shadow(0 0 6px ${cc})" id="resultRing"/></svg><div style="text-align:center;z-index:1;position:absolute"><div style="font-family:var(--font-display);font-size:28px;font-weight:800;color:${cc}">${score}</div><div style="font-size:9px;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.1em">Risk Score</div><div style="font-size:11px;font-weight:600;color:${cc}">${classification}</div></div></div></div><div class="findings-area">${fh}<div class="breakdown-section"><div class="breakdown-title">Score Breakdown</div>${bh}</div></div></div>`;
+  c.classList.add('active');document.getElementById('dashEmpty').style.display='none';
+  requestAnimationFrame(()=>{setTimeout(()=>{const r=document.getElementById('resultRing');if(r)r.style.strokeDashoffset=off;document.querySelectorAll('.breakdown-bar-fill[data-width]').forEach(b=>{setTimeout(()=>{b.style.width=b.dataset.width+'%'},300)})},100)})
+}
+
+function base58Encode(bytes){const A='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';let r='';let n=BigInt(0);for(const b of bytes)n=n*256n+BigInt(b);while(n>0n){r=A[Number(n%58n)]+r;n=n/58n}for(const b of bytes){if(b===0)r='1'+r;else break}return r}
+function copyInstall(){navigator.clipboard.writeText('pip install programlens').then(()=>{const h=document.getElementById('copyHint');h.textContent='copied!';h.style.color='var(--neon)';setTimeout(()=>{h.textContent='click to copy';h.style.color=''},2000)})}
+document.getElementById('programInput').addEventListener('keydown',e=>{if(e.key==='Enter')startScan()});
+</script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "programlens"
+version = "0.1.0"
+description = "Autonomous Solana Program Analyzer"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [
+    {name = "eonedgeproject"}
+]
+keywords = ["solana", "security", "analysis", "defi", "blockchain"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "solders>=0.21.0",
+    "httpx>=0.27.0",
+    "rich>=13.7.0",
+    "base58>=2.1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+]
+
+[project.scripts]
+programlens = "programlens.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/eonedgeproject-code/programlens"
+Repository = "https://github.com/eonedgeproject-code/programlens"
+Issues = "https://github.com/eonedgeproject-code/programlens/issues"
+
+[tool.setuptools.packages.find]
+include = ["programlens*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
